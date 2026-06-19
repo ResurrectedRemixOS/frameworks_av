@@ -2145,6 +2145,35 @@ status_t CameraService::handleEvictionsLocked(const std::string& cameraId, int c
         // Find clients that would be evicted
         auto evicted = mActiveClientManager.wouldEvict(clientDescriptor);
 
+        if (isPrivilegedClient(packageName)) {
+            evicted.clear();
+        }
+
+        // Camera IDs 0 and 2 share the rear main sensor. The HAL declares
+        // 0 conflicts with 2, but not 2 conflicts with 0. Opening camera 2
+        // while camera 0 is still live deadlocks the provider. Evict the peer
+        // after the privileged-client clear, or that clear drops the peer.
+        {
+            std::string conflictPeer;
+            if (cameraId == "2") conflictPeer = "0";
+            else if (cameraId == "0") conflictPeer = "2";
+
+            if (!conflictPeer.empty()) {
+                auto peerClient = mActiveClientManager.get(conflictPeer);
+                if (peerClient != nullptr && peerClient->getValue() != nullptr) {
+                    if (std::find(evicted.begin(), evicted.end(), peerClient) == evicted.end()) {
+                        ALOGE("Force-evicting camera %s client %s (PID %" PRId32
+                              ") — asymmetric conflict with camera %s",
+                              conflictPeer.c_str(),
+                              peerClient->getValue()->getPackageName().c_str(),
+                              peerClient->getOwnerId(),
+                              cameraId.c_str());
+                        evicted.push_back(peerClient);
+                    }
+                }
+            }
+        }
+
         // If the incoming client was 'evicted,' higher priority clients have the camera in the
         // background, so we cannot do evictions
         if (std::find(evicted.begin(), evicted.end(), clientDescriptor) != evicted.end()) {
