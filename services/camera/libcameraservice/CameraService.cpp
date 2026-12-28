@@ -2146,7 +2146,9 @@ status_t CameraService::handleEvictionsLocked(const std::string& cameraId, int c
         auto evicted = mActiveClientManager.wouldEvict(clientDescriptor);
 
         if (isPrivilegedClient(packageName)) {
-            evicted.clear();
+            evicted.erase(std::remove_if(evicted.begin(), evicted.end(),
+                    [clientPid](const DescriptorPtr& c) { return c->getOwnerId() == clientPid; }),
+                    evicted.end());
         }
 
         // Camera IDs 0 and 2 share the rear main sensor. The HAL declares
